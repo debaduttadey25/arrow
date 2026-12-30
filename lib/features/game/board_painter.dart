@@ -1,6 +1,6 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/game_theme.dart';
@@ -25,6 +25,9 @@ class GameBoardPainter extends CustomPainter {
     this.hintArrowId,
     this.glossy = true,
     this.sparkles = true,
+    this.errorArrowIds = const {},
+    this.showGuides = false,
+    this.exitDistance = 0,
   }) : super(repaint: fx);
 
   final BoardGeometry geometry;
@@ -38,6 +41,16 @@ class GameBoardPainter extends CustomPainter {
 
   /// Premium: sparkle trails on escape.
   final bool sparkles;
+
+  /// Arrows drawn in red: tapped while blocked and waiting to leave.
+  final Set<int> errorArrowIds;
+
+  /// Draws each arrow's exit line (the ruler tool).
+  final bool showGuides;
+
+  /// How far a departing arrow travels, in pixels. Use at least the screen's
+  /// longest side so it is off screen wherever the board sits.
+  final double exitDistance;
 
   static const Color _gold = Color(0xFFFFD166);
   static const Color _danger = Color(0xFFFF5D6C);
@@ -55,6 +68,7 @@ class GameBoardPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(Offset.zero & size);
     _paintBoardSurface(canvas);
+    if (showGuides) _paintGuides(canvas);
 
     final shakeShift = _blockedArrowShift();
     final blockPulse = fx.blockedAt == null ? 0.0 : 1.0 - fx.blockProgress;
@@ -65,7 +79,8 @@ class GameBoardPainter extends CustomPainter {
       final isBlocker = fx.blockerArrowId == arrow.id && fx.blockedAt != null && blockPulse > 0;
       final isUndo = fx.undoArrowId == arrow.id && fx.undoAt != null;
       final isHint = hintArrowId == arrow.id;
-      final color = theme.arrowColor(arrow.colorIndex);
+      final isWaiting = errorArrowIds.contains(arrow.id);
+      final color = isWaiting ? _danger : theme.arrowColor(arrow.colorIndex);
       if (isHint) _paintHintGlow(canvas, arrow);
       if (isUndo) {
         final t = fx.undoProgress;
@@ -109,10 +124,14 @@ class GameBoardPainter extends CustomPainter {
       }
     }
 
-    // 4. Flying arrows + trails.
+    // 4. Departing arrows. Unclipped, so they can run past the board all the
+    // way to the screen edge.
+    canvas.restore();
     for (final f in fx.flying) {
-      _paintFlying(canvas, size, f);
+      _paintFlying(canvas, f);
     }
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
 
     // 5. Sparkles.
     _paintSparks(canvas);
@@ -170,8 +189,9 @@ class GameBoardPainter extends CustomPainter {
           tilePaint,
         );
         // Tiny centre jewel dot gives the grid a crafted look.
-        final dot = Paint()..color = (even ? Colors.white : theme.arrowColors.first).withValues(alpha: even ? 0.13 : 0.10);
-        canvas.drawCircle(cellRect.center, cell * 0.045, dot);
+        final dot = Paint()
+          ..color = (even ? Colors.white : theme.arrowColors.first).withValues(alpha: even ? 0.18 : 0.15);
+        canvas.drawCircle(cellRect.center, cell * 0.05, dot);
       }
     }
 
@@ -183,6 +203,22 @@ class GameBoardPainter extends CustomPainter {
         ..strokeWidth = 1.5
         ..color = Colors.white.withValues(alpha: 0.24),
     );
+  }
+
+  void _paintGuides(Canvas canvas) {
+    final g = geometry;
+    final size = Size(g.origin.dx * 2 + g.width, g.origin.dy * 2 + g.height);
+    final guideColor = theme.arrowColors[2 % theme.arrowColors.length];
+    final paint = Paint()
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round
+      ..color = guideColor.withValues(alpha: 0.38);
+    for (final arrow in puzzle.arrows) {
+      final d = _dirVector(arrow.direction);
+      final start = g.centerOf(arrow.head);
+      final end = start + d * _exitDistance(start, d, size, 0);
+      canvas.drawLine(start, end, paint);
+    }
   }
 
   // --- Arrow drawing ---------------------------------------------------------------
@@ -364,39 +400,81 @@ class GameBoardPainter extends CustomPainter {
 
   // --- Flying arrows ---------------------------------------------------------------------
 
-  void _paintFlying(Canvas canvas, Size size, FlyingArrow f) {
+  /// Draws a departing arrow slithering along its own bends and then straight
+  /// ahead. Before its start time it rests in place, still red.
+  void _paintFlying(Canvas canvas, FlyingArrow f) {
     final age = (fx.now.inMicroseconds - f.startMicros) / f.durationMicros;
-    if (age < 0 || age >= 1) return;
+    if (age >= 1) return;
     final cell = geometry.cell;
-    final eased = math.pow(age, 2.05).toDouble();
     final d = _dirVector(f.arrow.direction);
-    final headCenter = geometry.centerOf(f.arrow.head);
-    final distance = _exitDistance(headCenter, d, size, cell * 1.4) + cell;
-    final shift = d * (distance * eased);
-    final opacity = age < 0.62 ? 1.0 : (1 - (age - 0.62) / 0.38).clamp(0.0, 1.0);
+    final headBase = geometry.centerOf(f.arrow.head);
+    final points = [for (final p in f.arrow.cells) geometry.centerOf(p)];
+    if (points.length == 1) points.insert(0, headBase - d * (cell * 0.30));
 
-    // Motion trail behind the arrow head.
-    final tip = headCenter + shift + d * (cell * 0.5);
-    final trailLen = cell * (1.3 + 3.5 * age);
-    final tail = tip - d * trailLen;
-    final trail = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = cell * (0.18 - 0.09 * age)
-      ..shader = ui.Gradient.linear(tail, tip, [
-        f.color.withValues(alpha: 0.0),
-        f.color.withValues(alpha: 0.42 * opacity),
-      ]);
-    canvas.drawLine(tail, tip, trail);
+    var bodyLength = 0.0;
+    for (var i = 1; i < points.length; i++) {
+      bodyLength += (points[i] - points[i - 1]).distance;
+    }
+    final travel = age <= 0 ? 0.0 : math.pow(age, 1.7) * (exitDistance + bodyLength + cell);
 
-    _paintArrow(
-      canvas,
-      f.arrow,
-      f.color,
-      shift: shift,
-      scale: 1.0 + 0.08 * age,
-      opacity: opacity,
-      shadow: false,
+    final track = Path()..moveTo(points.first.dx, points.first.dy);
+    for (final p in points.skip(1)) {
+      track.lineTo(p.dx, p.dy);
+    }
+    final end = headBase + d * (travel + cell);
+    track.lineTo(end.dx, end.dy);
+    final notchAhead = cell * (0.45 - 0.22);
+    final stem = track.computeMetrics().first.extractPath(travel, travel + bodyLength + notchAhead);
+
+    final color = age < 0 ? _danger : f.color;
+    final headCenter = headBase + d * travel;
+    final tip = headCenter + d * (cell * 0.45);
+    final notch = headCenter + d * (cell * 0.22);
+    final wings = tip - d * (cell * 0.38);
+    final perp = _perp(d);
+    final left = wings + perp * (cell * 0.28);
+    final right = wings - perp * (cell * 0.28);
+    final head = Path()
+      ..moveTo(tip.dx, tip.dy)
+      ..lineTo(left.dx, left.dy)
+      ..lineTo(notch.dx, notch.dy)
+      ..lineTo(right.dx, right.dy)
+      ..close();
+    final width = cell * 0.135;
+
+    // Soft shadow under the moving arrow.
+    canvas.save();
+    canvas.translate(0, cell * 0.075);
+    canvas.drawPath(
+      stem,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = const Color(0xFF050318).withValues(alpha: 0.20),
+    );
+    canvas.drawPath(head, Paint()..color = const Color(0xFF050318).withValues(alpha: 0.20));
+    canvas.restore();
+
+    canvas.drawPath(
+      stem,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = width
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = color,
+    );
+    canvas.drawPath(head, Paint()..color = color);
+    canvas.drawPath(
+      head,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = cell * 0.035
+        ..strokeJoin = StrokeJoin.round
+        ..strokeCap = StrokeCap.round
+        ..color = color,
     );
   }
 
@@ -513,6 +591,9 @@ class GameBoardPainter extends CustomPainter {
       oldDelegate.hintArrowId != hintArrowId ||
       oldDelegate.glossy != glossy ||
       oldDelegate.sparkles != sparkles ||
+      !setEquals(oldDelegate.errorArrowIds, errorArrowIds) ||
+      oldDelegate.showGuides != showGuides ||
+      oldDelegate.exitDistance != exitDistance ||
       oldDelegate.fx != fx ||
       oldDelegate.geometry.cell != geometry.cell ||
       oldDelegate.geometry.origin != geometry.origin ||

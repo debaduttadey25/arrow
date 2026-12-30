@@ -1,3 +1,4 @@
+import 'package:arrow_escape/game_engine/puzzle_solver.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -109,8 +110,15 @@ Future<AppServices> _services(PlayerProgress progress) async {
 }
 
 Future<void> _loadFonts() async {
-  final loader = FontLoader('Inter')..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'));
-  await loader.load();
+  const families = {
+    'Inter': 'assets/fonts/InterVariable.ttf',
+    'Fredoka': 'assets/fonts/Fredoka.ttf',
+    'Nunito': 'assets/fonts/Nunito.ttf',
+  };
+  for (final entry in families.entries) {
+    final loader = FontLoader(entry.key)..addFont(rootBundle.load(entry.value));
+    await loader.load();
+  }
   final iconFile = File(r'J:\tools\flutter\bin\cache\artifacts\material_fonts\materialicons-regular.otf');
   if (iconFile.existsSync()) {
     final bytes = iconFile.readAsBytesSync();
@@ -159,6 +167,8 @@ Future<void> _pumpScreen(
     ),
   );
   await tester.pump();
+  await tester.runAsync(() => precacheImage(const AssetImage('assets/branding/logo_mark.png'), key.currentContext!));
+  await tester.pump();
   await tester.pump(extra);
 }
 
@@ -200,7 +210,7 @@ void main() {
       key: key,
       extra: const Duration(milliseconds: 600),
     );
-    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.tap(find.byIcon(Icons.pause_rounded));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await _capture(tester, key, 'pause');
@@ -253,7 +263,12 @@ void main() {
     await shot('settings_full', const SettingsScreen(), size: const Size(360, 1400));
     final settingsKey = GlobalKey();
     await _pumpScreen(tester, services: services, catalog: catalog, screen: const SettingsScreen(), key: settingsKey, size: const Size(360, 1400));
-    await tester.tap(find.text('Noir'));
+    // Switching to a free theme restyles the whole screen immediately.
+    await tester.tap(find.text('Sunrise'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await _capture(tester, settingsKey, 'settings_sunrise');
+    await tester.tap(find.text('Neon'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await _capture(tester, settingsKey, 'premium_dialog');
@@ -298,20 +313,16 @@ void main() {
     final completeKey = GlobalKey();
     final firstLevel = catalog.byId(1);
     await _pumpScreen(tester, services: completeServices, catalog: catalog, screen: GamePlayScreen(level: firstLevel), key: completeKey, extra: const Duration(milliseconds: 700));
-    for (var round = 0; round < 20; round++) {
-      if (find.text('Level completed').evaluate().isNotEmpty) break;
-      final board = find.byType(GameBoardView);
-      final rect = tester.getRect(board);
-      final geo = BoardGeometry.compute(rect.size, firstLevel.rows, firstLevel.cols);
-      for (var r = 0; r < firstLevel.rows; r++) {
-        for (var c = 0; c < firstLevel.cols; c++) {
-          await tester.tapAt(rect.topLeft + geo.center(r, c));
-          await tester.pump(const Duration(milliseconds: 20));
-        }
-      }
-      await tester.pump(const Duration(milliseconds: 300));
+    final rect2 = tester.getRect(find.byType(GameBoardView));
+    final geo2 = BoardGeometry.compute(rect2.size, firstLevel.rows, firstLevel.cols);
+    for (final id in PuzzleSolver.solve(firstLevel.puzzle).order) {
+      await tester.tapAt(rect2.topLeft + geo2.centerOf(firstLevel.puzzle.arrowById(id)!.head));
+      await tester.pump(const Duration(milliseconds: 20));
     }
     await tester.pump(const Duration(milliseconds: 350));
+    for (var i = 0; i < 15 && find.text('Level Complete!').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 400));
+    }
     await tester.pump(const Duration(milliseconds: 1400));
     await _capture(tester, completeKey, 'complete');
     await tester.pumpWidget(const SizedBox.shrink());

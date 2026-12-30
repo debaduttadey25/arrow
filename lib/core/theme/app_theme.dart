@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 /// Brand and semantic colours shared across the app chrome.
 abstract final class AppColors {
   static const Color bgDeep = Color(0xFF120D3A);
+  static const Color background = bgDeep;
   static const Color surface = Color(0xFF221A62);
   static const Color surfaceHigh = Color(0xFF30268A);
   static const Color surfaceGlass = Color(0x24FFFFFF);
@@ -16,6 +17,8 @@ abstract final class AppColors {
   static const Color violet = Color(0xFFA78BFA);
   static const Color pink = Color(0xFFFF5D8F);
   static const Color danger = Color(0xFFFF5D6C);
+  static const Color heart = Color(0xFFFF4D7D);
+  static const Color heartEmpty = Color(0x40FFFFFF);
 
   static const Color textPrimary = Color(0xFFFFFFFF);
   static const Color textSecondary = Color(0xFFCFC8FF);
@@ -94,6 +97,9 @@ abstract final class AppText {
 }
 
 abstract final class AppTheme {
+  /// Backwards-compatible alias used by tooling/previews.
+  static ThemeData light() => dark();
+
   static ThemeData dark() {
     const scheme = ColorScheme.dark(
       primary: AppColors.amber,

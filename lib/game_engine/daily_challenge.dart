@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'difficulty_metrics.dart';
 import 'level_spec.dart';
 import 'puzzle.dart';
@@ -56,39 +54,21 @@ class DailyChallenge {
     final key = keyFor(day);
     final weekday = day.weekday; // 1 = Monday .. 7 = Sunday
 
-    // (rows, cols, arrows, shapes, title, tier)
-    late final int rows, cols, arrows;
-    late final Map<String, int> shapes;
-    late final String title, tier;
-    switch (weekday) {
-      case DateTime.monday:
-        rows = 6; cols = 6; arrows = 14; shapes = LevelSpec.bendShapes; title = 'Fresh Start Monday'; tier = 'Warm-up';
-      case DateTime.tuesday:
-        rows = 6; cols = 6; arrows = 16; shapes = LevelSpec.bendShapes; title = 'Twisty Tuesday'; tier = 'Warm-up';
-      case DateTime.wednesday:
-        rows = 6; cols = 7; arrows = 17; shapes = LevelSpec.complexShapes; title = 'Midweek Maze'; tier = 'Tricky';
-      case DateTime.thursday:
-        rows = 6; cols = 7; arrows = 19; shapes = LevelSpec.complexShapes; title = 'Think It Through'; tier = 'Tricky';
-      case DateTime.friday:
-        rows = 7; cols = 7; arrows = 21; shapes = LevelSpec.complexShapes; title = 'Friday Challenge'; tier = 'Hard';
-      case DateTime.saturday:
-        rows = 7; cols = 7; arrows = 23; shapes = LevelSpec.complexShapes; title = 'Saturday Showdown'; tier = 'Hard';
-      default:
-        rows = 7; cols = 8; arrows = 22; shapes = LevelSpec.denseComplexShapes; title = 'Sunday Special'; tier = 'Expert';
-    }
+    // (board size, shape, longest arrow, title, tier)
+    final (int size, BoardShape shape, int length, String title, String tier) = switch (weekday) {
+      DateTime.monday => (9, BoardShape.circle, 5, 'Fresh Start Monday', 'Warm-up'),
+      DateTime.tuesday => (10, BoardShape.diamond, 5, 'Twisty Tuesday', 'Warm-up'),
+      DateTime.wednesday => (11, BoardShape.hexagon, 6, 'Midweek Maze', 'Tricky'),
+      DateTime.thursday => (12, BoardShape.triangle, 7, 'Think It Through', 'Tricky'),
+      DateTime.friday => (13, BoardShape.plus, 7, 'Friday Challenge', 'Hard'),
+      DateTime.saturday => (14, BoardShape.ring, 8, 'Saturday Showdown', 'Hard'),
+      _ => (14, BoardShape.heart, 9, 'Sunday Special', 'Expert'),
+    };
 
     final seed = (day.year * 10000 + day.month * 100 + day.day) + seedSalt;
-    final spec = LevelSpec(
-      rows: rows,
-      cols: cols,
-      arrowCount: arrows,
-      shapes: shapes,
-      minBlockedAtStart: max(3, (arrows * 0.35).ceil()),
-      minBlockingLinks: max(6, (arrows * 0.5).ceil()),
-      minChainLength: 3,
-      difficulty: weekday >= 5 ? 4 : 3,
-    );
-    final generated = const PuzzleGenerator().generate(spec, seed, maxAttempts: 200);
+    final spec = LevelSpec(rows: size, cols: size, shape: shape, maxArrowLength: length);
+    final generated = const PuzzleGenerator().generate(spec, seed);
+    final arrows = generated.puzzle.arrows.length;
 
     // Extra moves beyond the minimum needed, and a generous countdown so the
     // move limit is the primary pressure.

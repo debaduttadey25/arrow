@@ -35,13 +35,11 @@ void main(List<String> args) {
     };
     levels.add(json);
     stdout.writeln(
-      'L${id.toString().padLeft(3, '0')} ${plan.rows}x${plan.cols} '
-      '${generated.puzzle.arrows.length.toString().padLeft(2)} arrows  '
+      'L${id.toString().padLeft(3, '0')} ${plan.size} ${plan.shape.name.padRight(8)} '
+      '${generated.metrics.arrowCount.toString().padLeft(3)} arrows  '
       'free ${generated.metrics.freeAtStart.toString().padLeft(2)}  '
-      'links ${generated.metrics.blockingLinks.toString().padLeft(3)}  '
       'chain ${generated.metrics.maxChainLength}  '
-      'density ${(generated.metrics.density * 100).toStringAsFixed(0)}%  '
-      'attempts ${generated.attempts}',
+      'density ${(generated.metrics.density * 100).toStringAsFixed(0)}%',
     );
   }
 

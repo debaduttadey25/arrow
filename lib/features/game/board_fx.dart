@@ -195,7 +195,7 @@ class BoardFxController extends ChangeNotifier {
         startMicros: start + i * 6000,
         lifeMicros: 420000 + _rng.nextInt(360000),
         size: 0.05 + _rng.nextDouble() * 0.065,
-        color: i % 4 == 0 ? const Color(0xFFBDBDBD) : color,
+        color: i % 4 == 0 ? const Color(0xFFFFF3C4) : color,
         gravity: 5.5,
         drag: 0.12,
       ));
@@ -211,7 +211,7 @@ class BoardFxController extends ChangeNotifier {
           startMicros: start + 40000 + i * 18000,
           lifeMicros: 480000,
           size: 0.06 + _rng.nextDouble() * 0.04,
-          color: const Color(0xFF777777),
+          color: const Color(0xFFFFE08A),
           gravity: 1.5,
           drag: 0.4,
         ));
@@ -240,10 +240,10 @@ class BoardFxController extends ChangeNotifier {
   /// width in cells so confetti spans the board horizontally.
   void spawnConfetti({required int cols, required List<Color> colors}) {
     final palette = colors.isEmpty
-        ? const [Color(0xFF111111), Color(0xFF777777), Color(0xFFBDBDBD)]
+        ? const [Color(0xFFFFD166), Color(0xFFFF6B57), Color(0xFF2EE6A8)]
         : colors;
     final start = _nowMicros;
-    for (var i = 0; i < 36; i++) {
+    for (var i = 0; i < 70; i++) {
       final fromLeft = i.isEven;
       final angle = (fromLeft ? -0.35 : math.pi + 0.35) + (_rng.nextDouble() - 0.5) * 1.5;
       final speed = 4.8 + _rng.nextDouble() * 7.0;

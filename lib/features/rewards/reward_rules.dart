@@ -191,7 +191,7 @@ abstract final class RewardRules {
     required bool firstCompletion,
   }) {
     if (!firstCompletion) return 5 + stars * 3;
-    return 10 + arrowCount * 2 + difficulty * 5 + (stars >= 3 ? 10 : 0);
+    return 10 + arrowCount ~/ 2 + difficulty * 5 + (stars >= 3 ? 10 : 0);
   }
 
   // --- Daily challenge rewards ----------------------------------------------

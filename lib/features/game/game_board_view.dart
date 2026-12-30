@@ -81,6 +81,25 @@ class _GameBoardViewState extends State<GameBoardView> with SingleTickerProvider
     super.dispose();
   }
 
+  /// The tapped cell, or the nearest occupied neighbour when the finger lands
+  /// just beside a thin arrow.
+  GridPos? _cellAt(BoardGeometry geometry, Offset local) {
+    final hit = geometry.hit(local);
+    if (hit != null && widget.puzzle.arrowIdAt(hit) != null) return hit;
+    GridPos? nearest;
+    var best = geometry.cell * 0.9;
+    for (final arrow in widget.puzzle.arrows) {
+      for (final cell in arrow.cells) {
+        final distance = (geometry.centerOf(cell) - local).distance;
+        if (distance < best) {
+          best = distance;
+          nearest = cell;
+        }
+      }
+    }
+    return nearest ?? hit;
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -94,7 +113,7 @@ class _GameBoardViewState extends State<GameBoardView> with SingleTickerProvider
             onTapDown: (details) {
               final handler = widget.onTapCell;
               if (handler == null) return;
-              final cell = geometry.hit(details.localPosition);
+              final cell = _cellAt(geometry, details.localPosition);
               if (cell != null) handler(cell);
             },
             child: CustomPaint(

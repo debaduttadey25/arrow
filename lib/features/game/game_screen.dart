@@ -22,6 +22,7 @@ import '../../state/providers.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/glass_card.dart';
 import '../../widgets/guava_lives.dart';
+import '../../widgets/heart_lives.dart';
 import '../../widgets/pills.dart';
 import '../../widgets/themed_background.dart';
 import '../levels/progression.dart';
@@ -52,6 +53,7 @@ class _GamePlayScreenState extends ConsumerState<GamePlayScreen> with WidgetsBin
   bool _adBusy = false;
   bool _hintSheetOpen = false;
   bool _interstitialChecked = false;
+  bool _showGuides = false;
 
   bool get _isDaily => widget.challenge != null;
 
@@ -116,6 +118,19 @@ class _GamePlayScreenState extends ConsumerState<GamePlayScreen> with WidgetsBin
     }
   }
 
+  /// A waiting arrow whose path has just cleared leaves on its own, shortly
+  /// after the arrow that was in its way.
+  void _handleRelease(ArrowPiece arrow, int step) {
+    final premium = ref.read(premiumActiveProvider);
+    final settings = ref.read(settingsProvider);
+    _fx.spawnEscape(
+      arrow,
+      _theme.arrowColor(arrow.colorIndex),
+      sparkles: premium && settings.premiumArrowEffects,
+      step: step,
+    );
+  }
+
   void _handleBlocked(ArrowPiece arrow, TapOutcome outcome) {
     final services = ref.read(appServicesProvider);
     _fx.spawnBlocked(arrow.id, outcome.blockerId);
@@ -137,12 +152,14 @@ class _GamePlayScreenState extends ConsumerState<GamePlayScreen> with WidgetsBin
       ],
     );
     _starsRevealed = 0;
-    Future<void>.delayed(const Duration(milliseconds: 520), () {
+    // Let the last arrow leave the screen before covering it.
+    final overlayDelay = math.max(520, _fx.remainingFlight.inMilliseconds);
+    Future<void>.delayed(Duration(milliseconds: overlayDelay), () {
       if (!mounted || _controller.phase != GamePhase.completed) return;
       setState(() => _showCompleteOverlay = true);
     });
     for (var i = 0; i < stars; i++) {
-      Future<void>.delayed(Duration(milliseconds: 760 + i * 300), () {
+      Future<void>.delayed(Duration(milliseconds: overlayDelay + 240 + i * 300), () {
         if (!mounted || _controller.phase != GamePhase.completed) return;
         setState(() => _starsRevealed = i + 1);
         unawaited(services.audio.playSfx(Sfx.star));
@@ -408,6 +425,12 @@ class _GamePlayScreenState extends ConsumerState<GamePlayScreen> with WidgetsBin
   // --- Daily continue options -------------------------------------------------------------
 
   Future<void> _continueWithAd() async {
+    if (_controller.failReason == GameFailReason.lives) {
+      await _runRewarded(() async {
+        _controller.continueWithExtraLife();
+      }, unavailableMessage: 'No video available right now. Try again or use coins.');
+      return;
+    }
     final byTime = _controller.failReason == GameFailReason.time;
     await _runRewarded(() async {
       if (byTime) {
@@ -429,7 +452,9 @@ class _GamePlayScreenState extends ConsumerState<GamePlayScreen> with WidgetsBin
     final paid = ref.read(progressProvider.notifier).spendCoins(cost);
     if (!paid) return;
     unawaited(ref.read(appServicesProvider).audio.playSfx(Sfx.coin));
-    if (byTime) {
+    if (_controller.failReason == GameFailReason.lives) {
+      _controller.continueWithExtraLife();
+    } else if (byTime) {
       _controller.continueWithExtraTime(seconds: 30);
     } else {
       _controller.continueWithExtraMoves(moves: RewardRules.continueMoveBonus);
@@ -492,6 +517,8 @@ class _GamePlayScreenState extends ConsumerState<GamePlayScreen> with WidgetsBin
                               hintArrowId: _controller.hintArrowId,
                               glossy: premium && settings.premiumGlossyArrows,
                               sparkles: premium && settings.premiumArrowEffects,
+                              errorArrowIds: _controller.waitingArrowIds,
+                              showGuides: _showGuides,
                               onTapCell: playing ? _onTapCell : null,
                             ),
                           ),
@@ -639,34 +666,46 @@ class _GamePlayScreenState extends ConsumerState<GamePlayScreen> with WidgetsBin
         ));
       }
     } else {
+      pills.add(Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          color: const Color(0x22FFFFFF),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: const Color(0x30FFFFFF)),
+        ),
+        child: Center(
+          child: HeartLives(
+            lives: session.livesLeft ?? 0,
+            slots: math.max(GameController.campaignLives, session.livesLeft ?? 0),
+            iconSize: 18,
+          ),
+        ),
+      ));
       pills.add(StatPill(
         icon: Icons.touch_app_rounded,
-        value: 'Moves ${session.movesUsed}',
+        value: '${session.movesUsed} taps',
         accent: AppColors.sky,
         compact: true,
+        semanticLabel: '${session.movesUsed} taps',
       ));
       pills.add(StatPill(
         icon: Icons.grid_view_rounded,
         value: '${session.arrowsRemaining} left',
         accent: AppColors.mint,
         compact: true,
-      ));
-      pills.add(StatPill(
-        icon: Icons.timer_outlined,
-        value: _formatClock(_controller.elapsedSeconds),
-        accent: AppColors.violet,
-        compact: true,
+        semanticLabel: '${session.arrowsRemaining} arrows left',
       ));
     }
     return SizedBox(
-      height: 46,
+      height: 42,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Row(
           children: [
             for (var i = 0; i < pills.length; i++) ...[
-              if (i > 0) const SizedBox(width: 8),
+              if (i > 0) const SizedBox(width: 6),
               pills[i],
             ],
           ],
@@ -689,9 +728,8 @@ class _GamePlayScreenState extends ConsumerState<GamePlayScreen> with WidgetsBin
               onTap: _onUndo,
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
-            flex: 5,
             child: _ControlButton(
               icon: Icons.lightbulb_rounded,
               label: premium ? 'Hint' : 'Hint · ${progress.hints}',
@@ -701,7 +739,17 @@ class _GamePlayScreenState extends ConsumerState<GamePlayScreen> with WidgetsBin
               onTap: () => unawaited(_onHint()),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _ControlButton(
+              icon: Icons.straighten_rounded,
+              label: 'Guides',
+              accent: _showGuides ? AppColors.sky : null,
+              enabled: playing,
+              onTap: () => setState(() => _showGuides = !_showGuides),
+            ),
+          ),
+          const SizedBox(width: 8),
           Expanded(
             child: _ControlButton(
               icon: Icons.refresh_rounded,
@@ -880,10 +928,14 @@ class _GamePlayScreenState extends ConsumerState<GamePlayScreen> with WidgetsBin
   Widget _buildFailedOverlay(PlayerProgress progressNow, bool premium) {
     final reason = _controller.failReason ?? GameFailReason.moves;
     final byTime = reason == GameFailReason.time;
+    final byLives = reason == GameFailReason.lives;
     final remaining = _controller.session.arrowsRemaining;
     const cost = RewardRules.continueMoveCostCoins;
     final canAfford = progressNow.coins >= cost;
-    final rewardLabel = byTime ? '+30 seconds' : '+${RewardRules.continueMoveBonus} moves';
+    final rewardLabel = byLives ? '+1 heart' : (byTime ? '+30 seconds' : '+${RewardRules.continueMoveBonus} moves');
+    final icon = byLives
+        ? Icons.heart_broken_rounded
+        : (byTime ? Icons.hourglass_bottom_rounded : Icons.directions_run_rounded);
 
     return _OverlayShell(
       child: GlassCard(
@@ -899,11 +951,11 @@ class _GamePlayScreenState extends ConsumerState<GamePlayScreen> with WidgetsBin
                 color: AppColors.danger.withValues(alpha: 0.18),
                 shape: BoxShape.circle,
               ),
-              child: Icon(byTime ? Icons.hourglass_bottom_rounded : Icons.directions_run_rounded, color: AppColors.danger, size: 36),
+              child: Icon(icon, color: AppColors.danger, size: 36),
             ),
             const SizedBox(height: 12),
             Text(
-              byTime ? "Time's Up!" : 'Out of Moves!',
+              byLives ? 'Out of Hearts' : (byTime ? "Time's Up!" : 'Out of Moves!'),
               textAlign: TextAlign.center,
               style: AppText.display(28, weight: 700),
             ),
@@ -914,15 +966,17 @@ class _GamePlayScreenState extends ConsumerState<GamePlayScreen> with WidgetsBin
               style: AppText.body(14.5, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 18),
-            GradientButton(
-              label: _adBusy ? 'Loading video…' : 'Watch Ad · $rewardLabel',
-              icon: Icons.ondemand_video_rounded,
-              gradient: AppColors.mintGradient,
-              foreground: const Color(0xFF00382A),
-              busy: _adBusy,
-              onPressed: _adBusy ? null : () => unawaited(_continueWithAd()),
-            ),
-            const SizedBox(height: 10),
+            if (adsEnabled) ...[
+              GradientButton(
+                label: _adBusy ? 'Loading video…' : 'Watch Ad · $rewardLabel',
+                icon: Icons.ondemand_video_rounded,
+                gradient: AppColors.mintGradient,
+                foreground: const Color(0xFF00382A),
+                busy: _adBusy,
+                onPressed: _adBusy ? null : () => unawaited(_continueWithAd()),
+              ),
+              const SizedBox(height: 10),
+            ],
             GlassButton(
               label: 'Use $cost coins · $rewardLabel',
               icon: Icons.monetization_on_rounded,
@@ -933,7 +987,9 @@ class _GamePlayScreenState extends ConsumerState<GamePlayScreen> with WidgetsBin
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
-                  'You have ${progressNow.coins} coins — watch an ad in the Shop for more.',
+                  adsEnabled
+                      ? 'You have ${progressNow.coins} coins — watch an ad in the Shop for more.'
+                      : 'You have ${progressNow.coins} coins.',
                   textAlign: TextAlign.center,
                   style: AppText.body(12, color: AppColors.textMuted),
                 ),
@@ -985,6 +1041,9 @@ class _ScreenFeedback implements GameFeedback {
 
   @override
   void onBlocked(ArrowPiece arrow, TapOutcome outcome) => _state._handleBlocked(arrow, outcome);
+
+  @override
+  void onRelease(ArrowPiece arrow, int step) => _state._handleRelease(arrow, step);
 
   @override
   void onCompleted(int stars) => _state._handleCompleted(stars);
@@ -1392,15 +1451,17 @@ class _HintSheet extends ConsumerWidget {
                 style: AppText.body(13.5, color: AppColors.textSecondary),
               ),
               const SizedBox(height: 16),
-              GradientButton(
-                label: 'Watch Ad · +${RewardRules.rewardedHints} hints',
-                icon: Icons.ondemand_video_rounded,
-                gradient: AppColors.mintGradient,
-                foreground: const Color(0xFF00382A),
-                busy: busy,
-                onPressed: busy ? null : onWatchAd,
-              ),
-              const SizedBox(height: 10),
+              if (adsEnabled) ...[
+                GradientButton(
+                  label: 'Watch Ad · +${RewardRules.rewardedHints} hints',
+                  icon: Icons.ondemand_video_rounded,
+                  gradient: AppColors.mintGradient,
+                  foreground: const Color(0xFF00382A),
+                  busy: busy,
+                  onPressed: busy ? null : onWatchAd,
+                ),
+                const SizedBox(height: 10),
+              ],
               GlassButton(
                 label: 'Buy ${RewardRules.hintBundleSize} hints · ${RewardRules.hintBundlePriceCoins} coins',
                 icon: Icons.monetization_on_rounded,
