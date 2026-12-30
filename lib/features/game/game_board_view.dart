@@ -19,6 +19,8 @@ class GameBoardView extends StatefulWidget {
     this.hintArrowId,
     this.glossy = true,
     this.sparkles = true,
+    this.errorArrowIds = const {},
+    this.showGuides = false,
     this.onTapCell,
   });
 
@@ -29,6 +31,8 @@ class GameBoardView extends StatefulWidget {
   final bool glossy;
   final bool sparkles;
   final ValueChanged<GridPos>? onTapCell;
+  final Set<int> errorArrowIds;
+  final bool showGuides;
 
   @override
   State<GameBoardView> createState() => _GameBoardViewState();
@@ -103,6 +107,9 @@ class _GameBoardViewState extends State<GameBoardView> with SingleTickerProvider
                 hintArrowId: widget.hintArrowId,
                 glossy: widget.glossy,
                 sparkles: widget.sparkles,
+                errorArrowIds: widget.errorArrowIds,
+                exitDistance: MediaQuery.sizeOf(context).longestSide,
+                showGuides: widget.showGuides,
               ),
             ),
           ),

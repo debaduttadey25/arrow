@@ -14,13 +14,16 @@ import '../../state/game_progress_gateway.dart';
 /// Phase of a playthrough.
 enum GamePhase { playing, completed, failed }
 
-/// Why a daily challenge attempt failed.
-enum GameFailReason { moves, time }
+/// Why an attempt failed: daily moves/time, or campaign hearts.
+enum GameFailReason { moves, time, lives }
 
 /// Callbacks for presentation effects (sound, haptics, particles).
 abstract interface class GameFeedback {
   void onEscape(ArrowPiece arrow, TapOutcome outcome);
   void onBlocked(ArrowPiece arrow, TapOutcome outcome);
+
+  /// A waiting arrow left on its own; [step] counts from 1 within one chain.
+  void onRelease(ArrowPiece arrow, int step);
   void onCompleted(int stars);
   void onFailed(GameFailReason reason);
   void onUndo(ArrowPiece? restored);
@@ -37,6 +40,8 @@ class NoopGameFeedback implements GameFeedback {
   void onEscape(ArrowPiece arrow, TapOutcome outcome) {}
   @override
   void onBlocked(ArrowPiece arrow, TapOutcome outcome) {}
+  @override
+  void onRelease(ArrowPiece arrow, int step) {}
   @override
   void onCompleted(int stars) {}
   @override
@@ -153,11 +158,7 @@ class GameController extends ChangeNotifier {
     GameFeedback feedback = const NoopGameFeedback(),
     Duration tickInterval = const Duration(milliseconds: 250),
   }) {
-    final session = GameSession(
-      puzzle: level.puzzle,
-      mode: GameMode.classic,
-      preferredSolution: PuzzleSolver.solve(level.puzzle).order,
-    );
+    final session = _campaignSession(level);
     return GameController._(
       session: session,
       gateway: gateway,
@@ -167,6 +168,9 @@ class GameController extends ChangeNotifier {
       level: level,
     );
   }
+
+  /// Hearts per campaign attempt.
+  static const int campaignLives = 3;
 
   /// Daily challenge: move limit + countdown timer.
   factory GameController.daily({
@@ -226,10 +230,10 @@ class GameController extends ChangeNotifier {
   int? _hintArrowId;
   int? get hintArrowId => _hintArrowId;
 
-  int? _lastBlockedArrowId;
-  int? get lastBlockedArrowId => _lastBlockedArrowId;
-  int? _lastBlockerId;
-  int? get lastBlockerId => _lastBlockerId;
+  /// Arrows tapped while blocked. They stay red and leave on their own as soon
+  /// as their path clears.
+  final Set<int> _waiting = {};
+  Set<int> get waitingArrowIds => Set<int>.unmodifiable(_waiting);
 
   int _escapeSerial = 0;
   int get escapeSerial => _escapeSerial;
@@ -322,25 +326,37 @@ class GameController extends ChangeNotifier {
   TapOutcome tapCell(GridPos cell) {
     if (_phase != GamePhase.playing || _paused) return const TapOutcome(status: TapStatus.invalid);
     final arrow = session.puzzle.arrowAt(cell);
+    if (arrow != null && _waiting.contains(arrow.id)) {
+      // Already queued: nudge it again without charging a second heart or move.
+      final repeat = TapOutcome(
+        status: TapStatus.blocked,
+        arrowId: arrow.id,
+        blockerId: session.puzzle.firstBlocker(arrow),
+        movesLeft: session.movesLeft,
+      );
+      _blockSerial++;
+      feedback.onBlocked(arrow, repeat);
+      return repeat;
+    }
     final outcome = session.tapCell(cell);
     switch (outcome.status) {
       case TapStatus.escaped:
         if (_hintArrowId == outcome.arrowId) _hintArrowId = null;
-        _lastBlockedArrowId = null;
-        _lastBlockerId = null;
         _escapeSerial++;
         _syncElapsed();
-        if (outcome.completed) {
-          _complete();
-        }
         feedback.onEscape(arrow!, outcome);
+        _releaseWaiting();
+        if (session.isComplete) {
+          _complete();
+        } else if (session.isFailed) {
+          _fail(GameFailReason.moves);
+        }
       case TapStatus.blocked:
         _blockSerial++;
-        _lastBlockedArrowId = outcome.arrowId;
-        _lastBlockerId = outcome.blockerId;
+        _waiting.add(outcome.arrowId!);
         _syncElapsed();
         if (outcome.failed) {
-          _fail(GameFailReason.moves);
+          _fail(isDaily ? GameFailReason.moves : GameFailReason.lives);
         }
         feedback.onBlocked(arrow!, outcome);
       case TapStatus.invalid:
@@ -352,6 +368,19 @@ class GameController extends ChangeNotifier {
     return outcome;
   }
 
+  void _releaseWaiting() {
+    var step = 0;
+    while (true) {
+      final id = _waiting.where(session.puzzle.isFree).firstOrNull;
+      if (id == null) return;
+      _waiting.remove(id);
+      final arrow = session.puzzle.arrowById(id)!;
+      if (!session.releaseArrow(id)) continue;
+      if (_hintArrowId == id) _hintArrowId = null;
+      feedback.onRelease(arrow, ++step);
+    }
+  }
+
   bool undo() {
     if (_phase != GamePhase.playing || _paused) return false;
     if (!session.canUndo) return false;
@@ -360,8 +389,6 @@ class GameController extends ChangeNotifier {
     final restored = session.puzzle.arrows.where((a) => !before.contains(a.id)).firstOrNull;
     gateway.recordUndo();
     _hintArrowId = null;
-    _lastBlockedArrowId = null;
-    _lastBlockerId = null;
     notifyListeners();
     feedback.onUndo(restored);
     return true;
@@ -399,8 +426,7 @@ class GameController extends ChangeNotifier {
     _extraTime = 0;
     _runningSince = null;
     _hintArrowId = null;
-    _lastBlockedArrowId = null;
-    _lastBlockerId = null;
+    _waiting.clear();
     _campaignResult = null;
     _dailyResult = null;
     _resumeClock();
@@ -410,10 +436,21 @@ class GameController extends ChangeNotifier {
   static GameSession _campaignSession(LevelDefinition level) => GameSession(
         puzzle: level.puzzle,
         mode: GameMode.classic,
+        mistakeLimit: campaignLives,
         preferredSolution: PuzzleSolver.solve(level.puzzle).order,
       );
 
-  // --- Daily continue options ----------------------------------------------------
+  // --- Continue options ------------------------------------------------------------
+
+  /// Restores one heart after a campaign level ran out of them.
+  bool continueWithExtraLife() {
+    if (_phase != GamePhase.failed || isDaily) return false;
+    session.addLives(1);
+    _resumeAfterContinue();
+    feedback.onResumedWithMoves();
+    notifyListeners();
+    return true;
+  }
 
   /// Adds [RewardRules.continueMoveBonus] moves after a move-limit failure
   /// (or after a time failure when moves were also exhausted).

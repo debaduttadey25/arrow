@@ -7,6 +7,7 @@ class AppSettings {
     this.soundEnabled = true,
     this.musicEnabled = true,
     this.hapticsEnabled = true,
+    this.notificationsEnabled = true,
     this.themeId = 'midnight',
     this.premiumArrowEffects = true,
     this.premiumGlossyArrows = true,
@@ -16,6 +17,7 @@ class AppSettings {
   final bool soundEnabled;
   final bool musicEnabled;
   final bool hapticsEnabled;
+  final bool notificationsEnabled;
   final String themeId;
 
   /// Premium: sparkle trails and bonus particles on escaping arrows.
@@ -30,6 +32,7 @@ class AppSettings {
     bool? soundEnabled,
     bool? musicEnabled,
     bool? hapticsEnabled,
+    bool? notificationsEnabled,
     String? themeId,
     bool? premiumArrowEffects,
     bool? premiumGlossyArrows,
@@ -38,6 +41,7 @@ class AppSettings {
         soundEnabled: soundEnabled ?? this.soundEnabled,
         musicEnabled: musicEnabled ?? this.musicEnabled,
         hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
+        notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
         themeId: themeId ?? this.themeId,
         premiumArrowEffects: premiumArrowEffects ?? this.premiumArrowEffects,
         premiumGlossyArrows: premiumGlossyArrows ?? this.premiumGlossyArrows,
@@ -48,6 +52,7 @@ class AppSettings {
         'sound': soundEnabled,
         'music': musicEnabled,
         'haptics': hapticsEnabled,
+        'notifications': notificationsEnabled,
         'theme': themeId,
         'premiumArrowEffects': premiumArrowEffects,
         'premiumGlossyArrows': premiumGlossyArrows,
@@ -57,6 +62,7 @@ class AppSettings {
         soundEnabled: json['sound'] as bool? ?? true,
         musicEnabled: json['music'] as bool? ?? true,
         hapticsEnabled: json['haptics'] as bool? ?? true,
+        notificationsEnabled: json['notifications'] as bool? ?? true,
         themeId: json['theme'] as String? ?? 'midnight',
         premiumArrowEffects: json['premiumArrowEffects'] as bool? ?? true,
         premiumGlossyArrows: json['premiumGlossyArrows'] as bool? ?? true,
@@ -68,6 +74,7 @@ class AppSettings {
       other.soundEnabled == soundEnabled &&
       other.musicEnabled == musicEnabled &&
       other.hapticsEnabled == hapticsEnabled &&
+      other.notificationsEnabled == notificationsEnabled &&
       other.themeId == themeId &&
       other.premiumArrowEffects == premiumArrowEffects &&
       other.premiumGlossyArrows == premiumGlossyArrows;
@@ -77,6 +84,7 @@ class AppSettings {
         soundEnabled,
         musicEnabled,
         hapticsEnabled,
+        notificationsEnabled,
         themeId,
         premiumArrowEffects,
         premiumGlossyArrows,

@@ -48,6 +48,8 @@ class SettingsController extends Notifier<AppSettings> {
 
   void setHapticsEnabled(bool enabled) => _commit(state.copyWith(hapticsEnabled: enabled));
 
+  void setNotificationsEnabled(bool enabled) => _commit(state.copyWith(notificationsEnabled: enabled));
+
   /// Selects a theme. Premium themes are refused for non-premium players.
   /// Returns true when the theme was applied.
   bool selectTheme(String themeId, {required bool isPremium}) {

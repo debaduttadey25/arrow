@@ -54,7 +54,8 @@ Future<BootstrapResult> bootstrapApp() async {
 
   final PurchaseVerifier verifier = _buildVerifier(config);
   final audio = AudioPlayersService();
-  final ads = GoogleMobileAdsService(config: AdConfig.fromEnvironment());
+  // Ads are switched off for now; see [adsEnabled].
+  final AdsService ads = adsEnabled ? GoogleMobileAdsService(config: AdConfig.fromEnvironment()) : NoopAdsService();
 
   final services = AppServices(
     progressRepository: LocalProgressRepository(hiveStore),

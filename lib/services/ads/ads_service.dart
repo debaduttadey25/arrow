@@ -1,5 +1,9 @@
 import 'package:flutter/widgets.dart';
 
+/// Master switch for all advertising. Set to `true` to bring back the AdMob
+/// banners, interstitials and rewarded-video buttons.
+const bool adsEnabled = false;
+
 /// AdMob unit configuration.
 ///
 /// By default (and whenever `ADMOB_USE_TEST_ADS` is not `false`) Google's

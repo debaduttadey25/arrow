@@ -141,15 +141,6 @@ abstract final class Achievements {
       progressOf: (p, _) => p.hintsUsedTotal,
     ),
     AchievementDef(
-      id: 'undo_artist',
-      title: 'No Regrets',
-      description: 'Use undo 10 times',
-      target: 10,
-      rewardCoins: 100,
-      iconKey: 'undo',
-      progressOf: (p, _) => p.undosUsed,
-    ),
-    AchievementDef(
       id: 'deep_pockets',
       title: 'Coin Collector',
       description: 'Earn 1,000 coins in total',

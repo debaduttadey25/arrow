@@ -62,6 +62,7 @@ class GameSession {
     this.mode = GameMode.classic,
     this.moveLimit,
     this.timeLimitSeconds,
+    this.mistakeLimit,
     List<int>? preferredSolution,
   })  : initialPuzzle = puzzle,
         _current = puzzle,
@@ -79,8 +80,15 @@ class GameSession {
   /// A known full solution, used only to make hints follow a reliable order.
   final List<int>? preferredSolution;
 
+  /// Blocked taps allowed before the session fails (the campaign hearts).
+  int? mistakeLimit;
+
   Puzzle _current;
   final List<int> _removedOrder = [];
+
+  /// Arrows removed by [releaseArrow]; undo takes them back with the tap that
+  /// freed them.
+  final Set<int> _autoReleased = {};
 
   int _movesUsed = 0;
   int _blockedTaps = 0;
@@ -107,7 +115,18 @@ class GameSession {
 
   int? get movesLeft => moveLimit == null ? null : (moveLimit! - _movesUsed).clamp(0, moveLimit!);
 
-  bool get isFailed => !isComplete && moveLimit != null && _movesUsed >= moveLimit!;
+  /// Hearts remaining, or null when mistakes are unlimited.
+  int? get livesLeft => mistakeLimit == null ? null : (mistakeLimit! - _blockedTaps).clamp(0, mistakeLimit!);
+
+  bool get isFailed =>
+      !isComplete &&
+      ((moveLimit != null && _movesUsed >= moveLimit!) || (mistakeLimit != null && _blockedTaps >= mistakeLimit!));
+
+  /// Gives back hearts after a fail.
+  void addLives(int extra) {
+    if (extra <= 0 || mistakeLimit == null) return;
+    mistakeLimit = mistakeLimit! + extra;
+  }
 
   /// Grants extra moves (used by the "+3 moves" continue option after a fail).
   void addMoves(int extra) {
@@ -167,11 +186,25 @@ class GameSession {
     );
   }
 
+  /// Removes a previously blocked arrow once its path is clear. The tap that
+  /// queued it already paid the move, so none is consumed here.
+  bool releaseArrow(int arrowId) {
+    final arrow = _current.arrowById(arrowId);
+    if (arrow == null || _current.firstBlocker(arrow) != null) return false;
+    _current = _current.withoutArrow(arrowId);
+    _removedOrder.add(arrowId);
+    _autoReleased.add(arrowId);
+    return true;
+  }
+
   /// Takes back the most recent escape. Restores the arrow and refunds the
   /// move it consumed. Blocked taps and used hints are not refunded.
   bool undo() {
     if (!canUndo) return false;
-    _removedOrder.removeLast();
+    while (_removedOrder.isNotEmpty && _autoReleased.remove(_removedOrder.last)) {
+      _removedOrder.removeLast();
+    }
+    if (_removedOrder.isNotEmpty) _removedOrder.removeLast();
     _current = initialPuzzle.withoutIds(_removedOrder.toSet());
     if (_movesUsed > 0) _movesUsed--;
     _undosUsed++;

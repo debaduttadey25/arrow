@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../game_engine/arrow_piece.dart';
 
-/// An arrow that is flying off the board after escaping.
+/// An arrow that is leaving the screen after escaping.
 class FlyingArrow {
   FlyingArrow({
     required this.arrow,
@@ -108,7 +108,10 @@ class BoardFxController extends ChangeNotifier {
 
   static const int blockShakeMicros = 460;
   static const int undoPopMicros = 380;
-  static const int flyDurationMicros = 470;
+  static const int flyDurationMicros = 750000;
+
+  /// Pause before each arrow of a release chain sets off.
+  static const int releaseGapMicros = 180000;
 
   final math.Random _rng = math.Random(7);
 
@@ -155,12 +158,23 @@ class BoardFxController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Starts the fly-out animation (and sparkles) for an escaped arrow.
-  void spawnEscape(ArrowPiece arrow, Color color, {required bool sparkles}) {
+  /// Time until the last departing arrow is gone.
+  Duration get remainingFlight {
+    var end = _nowMicros;
+    for (final f in flying) {
+      end = math.max(end, f.startMicros + f.durationMicros);
+    }
+    return Duration(microseconds: end - _nowMicros);
+  }
+
+  /// Starts the exit animation (and sparkles) for an escaped arrow. A [step]
+  /// above zero holds it in place first, so a chain leaves one by one.
+  void spawnEscape(ArrowPiece arrow, Color color, {required bool sparkles, int step = 0}) {
+    final start = _nowMicros + step * releaseGapMicros;
     flying.add(FlyingArrow(
       arrow: arrow,
       color: color,
-      startMicros: _nowMicros,
+      startMicros: start,
       durationMicros: flyDurationMicros,
     ));
     final head = arrow.head;
@@ -178,10 +192,10 @@ class BoardFxController extends ChangeNotifier {
         y: hy,
         vx: math.cos(angle) * speed + dx * speed * backwards * 2,
         vy: math.sin(angle) * speed + dy * speed * backwards * 2,
-        startMicros: _nowMicros + i * 6000,
+        startMicros: start + i * 6000,
         lifeMicros: 420000 + _rng.nextInt(360000),
         size: 0.05 + _rng.nextDouble() * 0.065,
-        color: i % 4 == 0 ? const Color(0xFFFFF3C4) : color,
+        color: i % 4 == 0 ? const Color(0xFFBDBDBD) : color,
         gravity: 5.5,
         drag: 0.12,
       ));
@@ -194,10 +208,10 @@ class BoardFxController extends ChangeNotifier {
           y: hy + dy * 0.3,
           vx: -dx * (1.0 + _rng.nextDouble() * 2.0) + (_rng.nextDouble() - 0.5) * 1.4,
           vy: -dy * (1.0 + _rng.nextDouble() * 2.0) + (_rng.nextDouble() - 0.5) * 1.4,
-          startMicros: _nowMicros + 40000 + i * 18000,
+          startMicros: start + 40000 + i * 18000,
           lifeMicros: 480000,
           size: 0.06 + _rng.nextDouble() * 0.04,
-          color: const Color(0xFFFFE08A),
+          color: const Color(0xFF777777),
           gravity: 1.5,
           drag: 0.4,
         ));
@@ -216,6 +230,7 @@ class BoardFxController extends ChangeNotifier {
 
   /// Marks the restored arrow for the undo pop.
   void spawnUndo(int arrowId) {
+    flying.clear();
     undoArrowId = arrowId;
     undoAt = now;
     notifyListeners();
@@ -224,23 +239,25 @@ class BoardFxController extends ChangeNotifier {
   /// Celebrates a level completion with a confetti shower. [cols] is the board
   /// width in cells so confetti spans the board horizontally.
   void spawnConfetti({required int cols, required List<Color> colors}) {
-    final palette = colors.isEmpty ? const [Color(0xFFFFD166), Color(0xFFFF6B57), Color(0xFF2EE6A8)] : colors;
+    final palette = colors.isEmpty
+        ? const [Color(0xFF111111), Color(0xFF777777), Color(0xFFBDBDBD)]
+        : colors;
     final start = _nowMicros;
-    for (var i = 0; i < 90; i++) {
+    for (var i = 0; i < 36; i++) {
       final fromLeft = i.isEven;
       final angle = (fromLeft ? -0.35 : math.pi + 0.35) + (_rng.nextDouble() - 0.5) * 1.5;
-      final speed = 5.5 + _rng.nextDouble() * 8.5;
+      final speed = 4.8 + _rng.nextDouble() * 7.0;
       confetti.add(ConfettiPiece(
         x: fromLeft ? -0.3 : cols + 0.3,
         y: cols * 0.35 + _rng.nextDouble() * cols * 0.5,
         vx: math.cos(angle) * speed * 0.8 + (fromLeft ? 1.5 : -1.5),
         vy: math.sin(angle) * speed - 4.0,
         rotation: _rng.nextDouble() * math.pi * 2,
-        spin: (_rng.nextDouble() - 0.5) * 14,
-        startMicros: start + _rng.nextInt(180000),
-        lifeMicros: 1900000 + _rng.nextInt(900000),
-        width: 0.14 + _rng.nextDouble() * 0.12,
-        height: 0.22 + _rng.nextDouble() * 0.2,
+        spin: (_rng.nextDouble() - 0.5) * 12,
+        startMicros: start + _rng.nextInt(160000),
+        lifeMicros: 1600000 + _rng.nextInt(700000),
+        width: 0.10 + _rng.nextDouble() * 0.08,
+        height: 0.16 + _rng.nextDouble() * 0.14,
         color: palette[_rng.nextInt(palette.length)],
         gravity: 10.5 + _rng.nextDouble() * 4,
         wobble: _rng.nextDouble() * math.pi * 2,
